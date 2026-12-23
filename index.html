@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wymaluj — отметка</title>
+<style>
+  body { font-family: -apple-system, Roboto, Arial, sans-serif; margin: 0; background: #F4F6FA; color: #1E2A47; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 20px; }
+  .proc { background: #1E2A47; color: #fff; border-radius: 14px; padding: 18px; font-size: 20px; font-weight: bold; text-align: center; min-height: 26px; }
+  .proc small { display: block; font-weight: normal; font-size: 13px; opacity: .7; margin-top: 4px; }
+  h2 { font-size: 18px; margin: 22px 0 10px; }
+  .people button { display: block; width: 100%; margin: 8px 0; padding: 16px; font-size: 18px; border: 1px solid #C9D1E3; border-radius: 12px; background: #fff; color: #1E2A47; text-align: left; }
+  .big { width: 100%; padding: 18px; font-size: 20px; border: 0; border-radius: 12px; background: #1F8A4C; color: #fff; font-weight: bold; margin-top: 14px; }
+  .ghost { width: 100%; padding: 14px; font-size: 16px; border: 1px solid #C9D1E3; border-radius: 12px; background: #fff; color: #1E2A47; margin-top: 10px; }
+  .ok { text-align: center; padding-top: 30px; }
+  .tick { width: 120px; height: 120px; border-radius: 60px; background: #1F8A4C; color: #fff; font-size: 72px; line-height: 120px; margin: 0 auto 18px; }
+  .err .tick { background: #B42318; }
+  .name { font-size: 22px; font-weight: bold; }
+  .time { font-size: 40px; font-weight: bold; margin: 8px 0; }
+  .note { font-size: 16px; color: #4B5563; margin-top: 8px; }
+  .hidden { display: none; }
+  .wait { text-align: center; padding: 40px; font-size: 18px; color: #6B7280; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="proc"><span id="pname">Wymaluj</span><small id="pcode"></small></div>
+
+  <div id="wait" class="wait">Загрузка…</div>
+
+  <div id="pick" class="hidden">
+    <h2>Кто вы? Выберите себя один раз — телефон запомнит.</h2>
+    <div class="people" id="people"></div>
+  </div>
+
+  <div id="confirm" class="hidden">
+    <h2>Это вы?</h2>
+    <div class="name" id="cname"></div>
+    <button class="big" onclick="go()">Да, отметить</button>
+    <button class="ghost" onclick="showPick()">Нет, выбрать другого</button>
+  </div>
+
+  <div id="res" class="ok hidden">
+    <div class="tick" id="tick">✓</div>
+    <div class="name" id="rname"></div>
+    <div class="time" id="rtime"></div>
+    <div id="rproc"></div>
+    <div class="note" id="rnote"></div>
+  </div>
+</div>
+<script>
+  // QR-учёт Wymaluj. Страница своя (не Google), поэтому телефон надёжно помнит человека.
+  // Запись идёт в программу Google Apps Script (qr-uchet/Code.gs), она пишет в таблицу «Упаковка + Друкарі».
+  var API = 'https://script.google.com/macros/s/AKfycbz9vMG7abMOeHRESTJVjWIA1Ve79jEJUe7of2PdR7iiZP4SIDgJAk6RPCRaQ7tyqeKs/exec';
+  var q = new URLSearchParams(location.search);
+  var CODE = q.get('p') || '', TOKEN = q.get('t') || '';
+  var PEOPLE = [], me = null;
+  function $(id) { return document.getElementById(id); }
+  function show(id) { ['pick', 'confirm', 'wait', 'res'].forEach(function (x) { $(x).classList.toggle('hidden', x !== id); }); }
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} document.cookie = k + '=' + encodeURIComponent(v) + ';max-age=63072000;path=/;SameSite=Lax;Secure'; }
+  function load(k) {
+    var v = null; try { v = localStorage.getItem(k); } catch (e) {}
+    if (v) return v;
+    var m = document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  var dev = load('wym_dev');
+  if (!dev) dev = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  store('wym_dev', dev);
+
+  function call(params) {
+    params.t = TOKEN; params.dev = dev;
+    return fetch(API + '?' + new URLSearchParams(params).toString(), { credentials: 'omit' }).then(function (r) { return r.json(); });
+  }
+  function fail(msg) {
+    $('res').classList.add('err'); $('tick').textContent = '!';
+    $('rname').textContent = ''; $('rtime').textContent = ''; $('rproc').textContent = '';
+    $('rnote').textContent = msg; show('res');
+  }
+  function showPick() {
+    var box = $('people'); box.innerHTML = '';
+    PEOPLE.forEach(function (n) {
+      var b = document.createElement('button'); b.textContent = n;
+      b.onclick = function () { me = n; $('cname').textContent = n; show('confirm'); };
+      box.appendChild(b);
+    });
+    show('pick');
+  }
+  function go() {
+    show('wait'); $('wait').textContent = 'Отмечаю…';
+    call({ api: 'scan', code: CODE, name: me }).then(function (r) {
+      $('res').classList.toggle('err', !r.ok);
+      $('tick').textContent = r.ok ? '✓' : '!';
+      if (r.ok) {
+        store('wym_name', me);
+        $('rname').textContent = r.name; $('rtime').textContent = r.time; $('rproc').textContent = r.proc; $('rnote').textContent = r.note || '';
+      } else {
+        $('rname').textContent = ''; $('rtime').textContent = ''; $('rproc').textContent = ''; $('rnote').textContent = r.msg;
+      }
+      show('res');
+    }).catch(function () { fail('Нет связи. Проверьте интернет и отсканируйте ещё раз.'); });
+  }
+
+  if (!CODE || !TOKEN) fail('Отсканируйте QR-код на рабочем месте.');
+  else call({ api: 'info', code: CODE }).then(function (r) {
+    if (!r.ok) return fail(r.msg);
+    $('pname').textContent = r.proc; $('pcode').textContent = r.code;
+    PEOPLE = r.people || [];
+    // Кто это: сначала по привязке телефона в таблице, потом по памяти телефона.
+    me = (r.bound && PEOPLE.indexOf(r.bound) >= 0) ? r.bound : load('wym_name');
+    if (me && PEOPLE.indexOf(me) >= 0) go(); else { me = null; showPick(); }
+  }).catch(function () { fail('Нет связи. Проверьте интернет и отсканируйте ещё раз.'); });
+</script>
+</body>
+</html>
